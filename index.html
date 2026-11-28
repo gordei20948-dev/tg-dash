@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Отгрузки</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{
+  --bg:var(--tg-theme-bg-color,#ffffff);
+  --bg2:var(--tg-theme-secondary-bg-color,#f2f3f5);
+  --text:var(--tg-theme-text-color,#1b1f24);
+  --hint:var(--tg-theme-hint-color,#7b8794);
+  --accent:var(--tg-theme-button-color,#2f7cf6);
+  --accent-text:var(--tg-theme-button-text-color,#ffffff);
+  --pos:#1f9d55; --neg:#d64545; --warn:#d98e04;
+  --line:color-mix(in srgb,var(--hint) 25%,transparent);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg2);color:var(--text);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:12px 16px 0;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0}
+.sub{color:var(--hint);font-size:12px;margin-top:2px}
+nav{display:flex;gap:4px;overflow-x:auto;margin:10px -16px 0;padding:0 16px;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{flex:none;border:0;background:none;color:var(--hint);font:inherit;font-weight:600;padding:8px 10px 10px;border-bottom:2px solid transparent;cursor:pointer}
+nav button.on{color:var(--accent);border-color:var(--accent)}
+main{padding:12px 16px 32px;max-width:720px;margin:0 auto}
+section{display:none}section.on{display:block}
+.card{background:var(--bg);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 10px;color:var(--hint);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kpi{background:var(--bg);border-radius:14px;padding:12px}
+.kpi b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--hint);font-size:12px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row .n{font-weight:600}
+.row .s{color:var(--hint);font-size:12px}
+.row .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:6px;border-radius:3px;background:var(--bg2);margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:3px}
+.neg{color:var(--neg)}.pos{color:var(--pos)}.warn{color:var(--warn)}
+.chart{position:relative;height:220px}
+.seg{display:flex;gap:6px;margin-bottom:10px}
+.seg button{flex:1;border:1px solid var(--line);background:none;color:var(--text);border-radius:8px;padding:6px;font:inherit;font-size:13px;cursor:pointer}
+.seg button.on{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+#lock{padding:48px 24px;text-align:center;color:var(--hint)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Отгрузки подсолнечника</h1>
+  <div class="sub" id="meta">загрузка…</div>
+  <nav id="tabs">
+    <button data-t="ov" class="on">Обзор</button>
+    <button data-t="pr">Прибыль</button>
+    <button data-t="sh">Отгрузки</button>
+    <button data-t="sp">Спецификации</button>
+    <button data-t="db">Долги и оплаты</button>
+  </nav>
+</header>
+<main>
+  <div id="lock">Открывайте через кнопку в боте.</div>
+
+  <section id="ov">
+    <div class="kpis" id="kpis"></div>
+    <div class="card" style="margin-top:12px"><h2>Погрузки по дням, т</h2><div class="chart"><canvas id="cLoads"></canvas></div></div>
+  </section>
+
+  <section id="pr">
+    <div class="card"><h2>Прибыль по людям, ₽</h2><div class="chart"><canvas id="cPeople"></canvas></div></div>
+    <div class="card"><h2>По организациям</h2><div id="orgs"></div></div>
+    <div class="card"><h2>Фин. результат по сделкам, ₽</h2><div id="dealRes"></div></div>
+  </section>
+
+  <section id="sh">
+    <div class="card"><h2>Загружено нарастающим итогом, т</h2><div class="chart"><canvas id="cCum"></canvas></div></div>
+    <div class="card"><h2>Договоры с фермерами</h2><div id="deals"></div></div>
+  </section>
+
+  <section id="sp">
+    <div class="card"><h2>Спецификации заводов</h2><div id="specs"></div></div>
+  </section>
+
+  <section id="db">
+    <div class="card"><h2>Оплаты по дням, ₽</h2>
+      <div class="seg" id="paySeg"><button data-p="out" class="on">Фермерам</button><button data-p="in">От заводов</button></div>
+      <div class="chart"><canvas id="cPay"></canvas></div></div>
+    <div class="card"><h2>Мы должны фермерам</h2><div id="debtF"></div></div>
+    <div class="card"><h2>Заводы должны нам</h2><div id="debtP"></div></div>
+  </section>
+</main>
+
+<script>
+const tg = window.Telegram && Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const rub = v => Math.round(v).toLocaleString('ru-RU') + ' ₽';
+const mln = v => (v / 1e6).toLocaleString('ru-RU', {maximumFractionDigits: 2}) + ' млн';
+const t = v => (+v).toLocaleString('ru-RU', {maximumFractionDigits: 2}) + ' т';
+const dd = s => s.slice(8, 10) + '.' + s.slice(5, 7);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const $ = id => document.getElementById(id);
+
+function b64(s) { return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
+function b64url(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return b64(s); }
+
+async function load() {
+  const key = new URLSearchParams(location.search).get('k');
+  if (!key) return;
+  const enc = await (await fetch('data.enc?' + Date.now(), {cache: 'no-store'})).json();
+  const k = await crypto.subtle.importKey('raw', b64url(key), 'AES-GCM', false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64(enc.iv)}, k, b64(enc.ct));
+  render(JSON.parse(new TextDecoder().decode(plain)));
+}
+
+let charts = {};
+function chart(id, cfg) {
+  if (charts[id]) charts[id].destroy();
+  const txt = css('--hint') || '#7b8794';
+  Chart.defaults.color = txt;
+  Chart.defaults.font.family = '-apple-system,BlinkMacSystemFont,Roboto,sans-serif';
+  cfg.options = Object.assign({responsive: true, maintainAspectRatio: false,
+    plugins: {legend: {display: false}},
+    scales: cfg.type === 'doughnut' ? {} : {x: {grid: {display: false}}, y: {grid: {color: 'rgba(127,127,127,.15)'}, beginAtZero: true}}
+  }, cfg.options || {});
+  charts[id] = new Chart($(id), cfg);
+}
+
+function render(d) {
+  $('lock').style.display = 'none';
+  $('meta').textContent = 'Книга ' + d.meta.version + ' · обновлено ' + d.meta.generated;
+  const accent = css('--accent') || '#2f7cf6', pos = css('--pos'), neg = css('--neg');
+  const T = d.total;
+  const profit = d.orgs.reduce((s, o) => s + o.profit, 0);
+  const plantDebt = d.specs.reduce((s, x) => s + x.debt, 0);
+  const transit = d.specs.reduce((s, x) => s + x.in_transit, 0);
+  $('kpis').innerHTML = [
+    [t(T.loaded), 'загружено всего'],
+    [t(transit), 'в пути'],
+    [mln(profit), 'прибыль после налога'],
+    [mln(T.result), 'фин. результат сделок'],
+    [mln(Math.max(T.debt, 0)), 'долг фермерам'],
+    [mln(plantDebt), 'долг заводов нам'],
+  ].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
+
+  chart('cLoads', {type: 'bar', data: {labels: d.loads.map(x => dd(x.date)),
+    datasets: [{data: d.loads.map(x => x.value), backgroundColor: accent, borderRadius: 4}]}});
+
+  // прибыль
+  const ppl = Object.entries(d.per_person);
+  chart('cPeople', {type: 'bar', data: {labels: ppl.map(p => p[0]),
+    datasets: [{data: ppl.map(p => p[1]), backgroundColor: accent, borderRadius: 6}]},
+    options: {indexAxis: 'y', scales: {x: {grid: {color: 'rgba(127,127,127,.15)'}, ticks: {callback: v => (v / 1e6) + ' млн'}}, y: {grid: {display: false}}}}});
+  $('orgs').innerHTML = d.orgs.map(o => `<div class="row"><div><div class="n">${esc(o.name)}</div>
+    <div class="s">${Object.entries(o.shares).filter(s => s[1] > 0).map(s => esc(s[0]) + ' ' + Math.round(s[1] * 100) + '%').join(' · ')}</div></div>
+    <div class="v">${rub(o.profit)}</div></div>`).join('');
+  $('dealRes').innerHTML = [...d.deals].filter(x => x.result).sort((a, b) => b.result - a.result).map(x =>
+    `<div class="row"><div class="n">${esc(x.name)}</div><div class="v ${x.result < 0 ? 'neg' : ''}">${rub(x.result)}</div></div>`).join('');
+
+  // отгрузки
+  let c = 0; const cum = d.loads.map(x => (c += x.value, +c.toFixed(2)));
+  chart('cCum', {type: 'line', data: {labels: d.loads.map(x => dd(x.date)),
+    datasets: [{data: cum, borderColor: accent, backgroundColor: accent + '22', fill: true, tension: .25, pointRadius: 0}]}});
+  const active = d.deals.filter(x => !String(x.status).startsWith('✓'));
+  const closed = d.deals.filter(x => String(x.status).startsWith('✓'));
+  const dealRow = x => {
+    const pct = x.contract ? Math.min(100, x.loaded / x.contract * 100) : 0;
+    const left = typeof x.left === 'string' ? x.left : (x.left > 0 ? 'осталось ' + t(x.left) : 'выполнен');
+    return `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px">
+      <span class="n">${esc(x.name)}</span><span class="v">${t(x.loaded)} / ${t(x.contract)}</span></div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <div class="s" style="margin-top:4px">${esc(left)}${x.status ? ' · ' + esc(x.status) : ''}</div></div>`;
+  };
+  $('deals').innerHTML = active.map(dealRow).join('') +
+    (closed.length ? `<div class="s" style="margin:12px 0 4px">Закрытые (${closed.length})</div>` + closed.map(dealRow).join('') : '');
+
+  // спецификации
+  $('specs').innerHTML = d.specs.map(s => {
+    const done = s.phys + s.in_transit, pct = s.volume ? Math.min(100, done / s.volume * 100) : 0;
+    const cls = /работе/i.test(s.status) ? 'warn' : '';
+    return `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px">
+      <span class="n">№ ${esc(s.no)} · ${esc(s.name)}</span></div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <div class="s" style="margin-top:4px"><span class="${cls}">${esc(s.status)}</span> · завезено ${t(s.phys)}${s.in_transit ? ' + в пути ' + t(s.in_transit) : ''} из ${t(s.volume)}${s.debt > 0.5 ? ' · долг ' + rub(s.debt) : ''}</div></div>`;
+  }).join('');
+
+  // долги и оплаты
+  const payChart = which => {
+    const ser = which === 'in' ? d.pay_in : d.pay_out;
+    chart('cPay', {type: 'bar', data: {labels: ser.map(x => dd(x.date)),
+      datasets: [{data: ser.map(x => x.value), backgroundColor: which === 'in' ? pos : accent, borderRadius: 4}]},
+      options: {scales: {x: {grid: {display: false}}, y: {beginAtZero: true, grid: {color: 'rgba(127,127,127,.15)'}, ticks: {callback: v => (v / 1e6) + ' млн'}}}}});
+  };
+  payChart('out');
+  $('paySeg').onclick = e => { const b = e.target.closest('button'); if (!b) return;
+    [...$('paySeg').children].forEach(x => x.classList.toggle('on', x === b)); payChart(b.dataset.p); };
+  const fd = d.deals.filter(x => x.debt > 0.5).sort((a, b) => b.debt - a.debt);
+  $('debtF').innerHTML = fd.length ? fd.map(x => `<div class="row"><div><div class="n">${esc(x.name)}</div>
+    <div class="s">оплачено ${rub(x.paid)} из ${rub(x.purchase_vat)}</div></div><div class="v neg">${rub(x.debt)}</div></div>`).join('')
+    + `<div class="row"><div class="n">Итого</div><div class="v neg">${rub(fd.reduce((s, x) => s + x.debt, 0))}</div></div>` : '<div class="s">Долгов нет</div>';
+  const pd = d.specs.filter(s => s.debt > 0.5).sort((a, b) => b.debt - a.debt);
+  $('debtP').innerHTML = pd.length ? pd.map(s => `<div class="row"><div><div class="n">№ ${esc(s.no)} · ${esc(s.name)}</div>
+    <div class="s">оплачено ${rub(s.paid)} из ${rub(s.amount)}</div></div><div class="v pos">${rub(s.debt)}</div></div>`).join('')
+    + `<div class="row"><div class="n">Итого</div><div class="v pos">${rub(pd.reduce((s, x) => s + x.debt, 0))}</div></div>` : '<div class="s">Долгов нет</div>';
+
+  document.querySelectorAll('section')[0].classList.add('on');
+}
+
+$('tabs').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === b.dataset.t));
+  window.scrollTo(0, 0);
+};
+
+load().catch(() => { $('lock').textContent = 'Не удалось открыть данные. Откройте заново через кнопку в боте.'; });
+</script>
+</body>
+</html>
