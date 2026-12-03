@@ -35,6 +35,20 @@ section{display:none}section.on{display:block}
 .kpi{background:var(--bg);border-radius:14px;padding:12px}
 .kpi b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
 .kpi span{color:var(--hint);font-size:12px}
+.badge{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:9px;background:var(--neg);color:#fff;font-size:11px;line-height:18px;text-align:center}
+.todo{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.todo:first-of-type{border-top:0}
+.todo .ic{flex:none;width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:15px;background:var(--bg2)}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:6px;background:var(--bg2);color:var(--hint);margin-right:4px}
+.truck{padding:12px 0;border-top:1px solid var(--line)}
+.truck:first-of-type{border-top:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:6px;font-size:13px}
+.grid2 span{color:var(--hint)}
+table.t{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+table.t th{color:var(--hint);font-weight:600;text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}
+table.t th:first-child,table.t td:first-child{text-align:left;white-space:normal}
+table.t td{text-align:right;padding:8px 4px;white-space:nowrap;border-bottom:1px solid var(--line)}
+table.t tr.tot td{font-weight:700;border-bottom:0}
 .row{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
 .row:first-of-type{border-top:0}
 .row .n{font-weight:600}
@@ -56,6 +70,9 @@ section{display:none}section.on{display:block}
   <div class="sub" id="meta">загрузка…</div>
   <nav id="tabs">
     <button data-t="ov" class="on">Обзор</button>
+    <button data-t="td">Дела<span class="badge" id="tdN" style="display:none"></span></button>
+    <button data-t="tr">В пути</button>
+    <button data-t="me">Моя прибыль</button>
     <button data-t="pr">Прибыль</button>
     <button data-t="sh">Отгрузки</button>
     <button data-t="sp">Спецификации</button>
@@ -68,6 +85,23 @@ section{display:none}section.on{display:block}
   <section id="ov">
     <div class="kpis" id="kpis"></div>
     <div class="card" style="margin-top:12px"><h2>Погрузки по дням, т</h2><div class="chart"><canvas id="cLoads"></canvas></div></div>
+  </section>
+
+  <section id="td">
+    <div class="card"><h2>Что ждёт от меня</h2><div id="todo"></div></div>
+  </section>
+
+  <section id="tr">
+    <div class="kpis" id="trK"></div>
+    <div class="card" style="margin-top:12px"><h2>Машины в пути и без реестра завода</h2><div id="trucks"></div>
+      <div class="s" style="margin-top:10px;color:var(--hint);font-size:12px">Съём — по сетке завода из показателей табло/анализной карточки, если они есть в примечании. Прибыль — примерная, до налога: вес × цена завода × (1 − съём) − закупка с тем же съёмом − перевозка.</div></div>
+  </section>
+
+  <section id="me">
+    <div class="kpis" id="meK"></div>
+    <div class="card" style="margin-top:12px"><h2>Кто сколько мне должен, ₽</h2><div class="chart" style="height:170px"><canvas id="cMe"></canvas></div></div>
+    <div class="card"><h2>По организациям</h2><div id="meT"></div>
+      <div style="margin-top:10px;color:var(--hint);font-size:12px">Платёжки компаньонов на ИП Гордей присылайте в чат — они вносятся в «Оплаты» и уменьшают долг.</div></div>
   </section>
 
   <section id="pr">
@@ -146,7 +180,7 @@ function render(d) {
     [mln(T.result), 'фин. результат сделок'],
     [mln(Math.max(T.debt, 0)), 'долг фермерам'],
     [mln(plantDebt), 'долг заводов нам'],
-  ].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
+  ].concat(d.my_profit ? [[mln(d.my_profit.total.profit), 'моя прибыль'], [mln(d.my_profit.total.owed), 'компаньоны должны мне']] : []).map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
 
   chart('cLoads', {type: 'bar', data: {labels: d.loads.map(x => dd(x.date)),
     datasets: [{data: d.loads.map(x => x.value), backgroundColor: accent, borderRadius: 4}]}});
@@ -208,7 +242,65 @@ function render(d) {
     <div class="s">оплачено ${rub(s.paid)} из ${rub(s.amount)}</div></div><div class="v pos">${rub(s.debt)}</div></div>`).join('')
     + `<div class="row"><div class="n">Итого</div><div class="v pos">${rub(pd.reduce((s, x) => s + x.debt, 0))}</div></div>` : '<div class="s">Долгов нет</div>';
 
+  renderTodo(d); renderTrucks(d); renderMe(d);
   document.querySelectorAll('section')[0].classList.add('on');
+}
+
+const ICON = {agree: '✍️', farmer: '📄', ttn: '🧾', ask: '❓', plant: '🏭', road: '🚚'};
+function renderTodo(d) {
+  const L = d.todo || [];
+  const urgent = L.filter(x => x.kind !== 'road').length;
+  if (urgent) { $('tdN').textContent = urgent; $('tdN').style.display = ''; }
+  $('todo').innerHTML = L.length ? L.map(x => `<div class="todo"><div class="ic">${ICON[x.kind] || '•'}</div>
+    <div><div class="n">${esc(x.title)}</div><div>${esc(x.what)}</div>${x.hint ? `<div class="s">${esc(x.hint)}</div>` : ''}</div></div>`).join('')
+    : '<div class="s">Всё сделано 🎉</div>';
+}
+
+function renderTrucks(d) {
+  const L = d.trucks || [];
+  const road = L.filter(x => !x.unloaded), wait = L.filter(x => x.unloaded);
+  const est = L.reduce((s, x) => s + (x.est_profit || 0), 0);
+  $('trK').innerHTML = [
+    [String(road.length), 'в пути · ' + t(road.reduce((s, x) => s + x.w_load, 0))],
+    [String(wait.length), 'выгружены, ждём реестр'],
+    [mln(est), 'примерная прибыль'],
+    [t(L.reduce((s, x) => s + x.w_load, 0)), 'всего не закрыто'],
+  ].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
+  const q = x => x.quality ? `влага ${x.quality.vl} · сор ${x.quality.sor} · масл. ${x.quality.msl}${x.quality.kch != null ? ' · КЧМ ' + x.quality.kch : ''}` : 'нет данных';
+  $('trucks').innerHTML = L.length ? [...L].sort((a, b) => (b.days || 0) - (a.days || 0)).map(x => `<div class="truck">
+    <div style="display:flex;justify-content:space-between;gap:8px"><span class="n">${esc(x.car)}</span>
+      <span class="${x.unloaded ? 'warn' : ''}" style="font-size:13px">${x.unloaded ? '🏭 ждём реестр' : '🚚 в пути'}${x.days ? ' · ' + x.days + ' дн.' : ''}</span></div>
+    <div class="s">${esc(x.sheet)} → ${esc(x.plant)}${x.spec ? ', спец. № ' + esc(x.spec) : ''}</div>
+    <div class="grid2">
+      <span>Погрузка</span><div>${x.loaded ? dd(x.loaded) : '—'} · ${t(x.w_load)}</div>
+      <span>Выгрузка</span><div>${x.unloaded ? dd(x.unloaded) + ' · ' + (x.w_unload != null ? t(x.w_unload) : '—') : '—'}</div>
+      <span>ТТН</span><div class="${x.ttn ? '' : 'neg'}">${x.ttn ? esc(x.ttn) : 'нет'}</div>
+      <span>Качество</span><div>${esc(q(x))}${x.qsrc ? ` <span class="tag">${esc(x.qsrc)}</span>` : ''}</div>
+      <span>Съём (≈)</span><div>${x.ded != null ? x.ded.toLocaleString('ru-RU') + '%' : '—'}</div>
+      <span>Прибыль (≈)</span><div class="${x.est_profit < 0 ? 'neg' : ''}">${x.est_profit != null ? rub(x.est_profit) + (x.ded == null ? ' <span class="tag">без съёма</span>' : '') : '—'}</div>
+    </div></div>`).join('') : '<div class="s">Все машины выгружены и закрыты</div>';
+}
+
+function renderMe(d) {
+  const M = d.my_profit; if (!M) { $('meT').innerHTML = '<div class="s">Нет таблицы «Моя прибыль» в книге</div>'; return; }
+  const T = M.total;
+  $('meK').innerHTML = [
+    [mln(T.profit), 'моя прибыль'],
+    [mln(T.owed), 'должны мне'],
+    [rub(T.received || 0), 'получено на ИП Гордей'],
+    [mln(T.earned), 'заработано вместе'],
+  ].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
+  const owe = M.rows.filter(r => r.owed > 0.5);
+  chart('cMe', {type: 'bar', data: {labels: owe.map(r => r.name), datasets: [
+      {label: 'получено', data: owe.map(r => r.received || 0), backgroundColor: css('--pos'), borderRadius: 4, stack: 's'},
+      {label: 'должны', data: owe.map(r => r.owed), backgroundColor: css('--accent'), borderRadius: 4, stack: 's'}]},
+    options: {indexAxis: 'y', plugins: {legend: {display: true, position: 'bottom'}},
+      scales: {x: {stacked: true, grid: {color: 'rgba(127,127,127,.15)'}, ticks: {callback: v => (v / 1e6) + ' млн'}}, y: {stacked: true, grid: {display: false}}}}});
+  const row = r => `<tr${r === T ? ' class="tot"' : ''}><td>${esc(r.name)}${r.share && r !== T ? ` <span class="tag">${Math.round(r.share * 100)}%</span>` : ''}</td>
+    <td>${rub(r.profit)}</td><td>${r.received == null ? '—' : rub(r.received)}</td><td class="${r.owed > 0.5 ? 'neg' : ''}">${r.owed > 0.5 ? rub(r.owed) : '—'}</td></tr>`;
+  $('meT').innerHTML = `<table class="t"><tr><th>Организация</th><th>Моя прибыль</th><th>Получено</th><th>Должны</th></tr>
+    ${M.rows.map(row).join('')}${row(T)}</table>
+    <div style="margin-top:8px;font-size:12px;color:var(--hint)">${M.rows.map(r => esc(r.name) + ' заработала со мной ' + rub(r.earned)).join(' · ')}</div>`;
 }
 
 $('tabs').onclick = e => {
